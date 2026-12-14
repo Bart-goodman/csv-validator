@@ -218,4 +218,36 @@ class CsvValidationServiceTest {
                 .isInstanceOf(CsvValidationException.class)
                 .hasMessageContaining("列数与表头不一致");
     }
+
+    @Test
+    void shouldValidateSupplementarySampleFiles() throws Exception {
+        // samples/edge_cases.csv: 7 data rows -> 2 valid (row 2 & row 7), 5 invalid
+        CsvValidationResult edgeResult = service.parseAndValidate(Files.readAllBytes(Path.of("samples/edge_cases.csv")));
+        assertThat(edgeResult.totalCount()).isEqualTo(7);
+        assertThat(edgeResult.validCount()).isEqualTo(2);
+        assertThat(edgeResult.invalidCount()).isEqualTo(5);
+        assertThat(edgeResult.rows().get(0).errors()).containsExactly("姓名不能为空");
+        assertThat(edgeResult.rows().get(1).valid()).isTrue();
+        assertThat(edgeResult.rows().get(1).email()).isEqualTo("FIRST-INVALID@example.com");
+        assertThat(edgeResult.rows().get(2).errors()).containsExactly("邮箱重复");
+        assertThat(edgeResult.rows().get(3).errors()).containsExactly("姓名不能为空", "邮箱不能为空");
+        assertThat(edgeResult.rows().get(4).errors()).containsExactly("姓名不能为空", "邮箱格式不正确");
+        assertThat(edgeResult.rows().get(5).valid()).isFalse();
+        assertThat(edgeResult.rows().get(5).errors()).containsExactly("邮箱格式不正确");
+        assertThat(edgeResult.rows().get(6).valid()).isTrue();
+        assertThat(edgeResult.rows().get(6).department()).isEqualTo("研发,一部");
+        assertThat(edgeResult.rows().get(6).name()).isEqualTo("孙七,实习");
+
+        // samples/header_only.csv -> 0/0/0
+        CsvValidationResult headerOnly = service.parseAndValidate(Files.readAllBytes(Path.of("samples/header_only.csv")));
+        assertThat(headerOnly.totalCount()).isZero();
+        assertThat(headerOnly.validCount()).isZero();
+        assertThat(headerOnly.invalidCount()).isZero();
+
+        // samples/missing_column.csv -> throws CsvValidationException
+        byte[] missingColBytes = Files.readAllBytes(Path.of("samples/missing_column.csv"));
+        assertThatThrownBy(() -> service.parseAndValidate(missingColBytes))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("department");
+    }
 }

@@ -1,0 +1,11 @@
+﻿department,email,name
+
+   
+研发,first-invalid@example.com,
+测试, FIRST-INVALID@example.com ,张有效
+运营,first-invalid@example.com,李重复
+,,
+财务,bad-format,
+,"has space@example.com","陈,空格"
+"研发,一部",normal@example.com,"孙七,实习"
+   
