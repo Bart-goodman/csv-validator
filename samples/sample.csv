@@ -1,0 +1,7 @@
+name,email,department
+张三,zhangsan@example.com,研发
+李四,lisi@example.com,测试
+王五, ZHANGSAN@example.com ,运营
+,empty@example.com,研发
+赵六,invalid-email,财务
+"孙七,实习",sunqi@example.com,研发
