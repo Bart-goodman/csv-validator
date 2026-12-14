@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV 数据校验台</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-inner">
+            <div>
+                <h1>CSV 数据校验台</h1>
+                <p class="subtitle">上传人员名单 CSV，后端按规则校验姓名、邮箱格式与去重，支持结果筛选、导出与历史回溯</p>
+            </div>
+            <div class="rule-hint">
+                <span>必需列：<code>name</code>, <code>email</code>, <code>department</code></span>
+                <span>UTF-8（允许 BOM）</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="layout">
+        <!-- Left Sidebar: Upload + History -->
+        <aside class="sidebar">
+            <section class="card upload-card">
+                <h2>上传 CSV 文件</h2>
+                <form id="uploadForm">
+                    <label id="dropZone" class="drop-zone" for="csvFileInput">
+                        <input type="file" id="csvFileInput" name="file" accept=".csv,text/csv" hidden>
+                        <div class="drop-icon">CSV</div>
+                        <div class="drop-title" id="selectedFileName">点击选择文件或拖拽 CSV 到此处</div>
+                        <div class="drop-desc">支持引号内逗号、UTF-8 BOM，单文件不超过 5MB</div>
+                    </label>
+
+                    <div class="upload-actions">
+                        <button type="submit" id="uploadBtn" class="btn btn-primary" disabled>
+                            开始上传并校验
+                        </button>
+                    </div>
+                </form>
+
+                <div id="loadingBanner" class="banner banner-info hidden" role="status">
+                    <span class="spinner"></span>
+                    <span>正在上传并校验数据，请稍候...</span>
+                </div>
+
+                <div id="errorBanner" class="banner banner-error hidden" role="alert">
+                    <div class="banner-content">
+                        <strong>处理失败：</strong>
+                        <span id="errorMessage"></span>
+                    </div>
+                    <button type="button" id="closeErrorBtn" class="icon-btn" aria-label="关闭提示">&times;</button>
+                </div>
+            </section>
+
+            <section class="card history-card">
+                <div class="card-header-row">
+                    <h2>历史记录</h2>
+                    <button type="button" id="refreshHistoryBtn" class="btn btn-ghost btn-sm">刷新</button>
+                </div>
+                <div id="historyEmpty" class="empty-hint">暂无历史上传记录</div>
+                <ul id="historyList" class="history-list"></ul>
+            </section>
+        </aside>
+
+        <!-- Main Area: Validation Result Detail -->
+        <section class="main-content">
+            <div id="noSelectionState" class="card empty-state">
+                <div class="empty-state-title">尚未选择或上传校验记录</div>
+                <p>请在左侧上传一份人员名单 CSV 文件，或点击已有历史记录查看校验详情与重新下载结果。</p>
+            </div>
+
+            <div id="resultPanel" class="hidden">
+                <section class="card detail-header-card">
+                    <div class="detail-meta">
+                        <div>
+                            <div class="detail-label">当前校验记录</div>
+                            <h2 id="detailFileName" class="detail-title">-</h2>
+                            <div id="detailUploadedAt" class="detail-time">-</div>
+                        </div>
+                        <div class="download-actions">
+                            <a id="downloadValidLink" class="btn btn-success" href="#" download="valid.csv">
+                                下载 valid.csv
+                            </a>
+                            <a id="downloadInvalidLink" class="btn btn-danger-outline" href="#" download="invalid.csv">
+                                下载 invalid.csv
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid">
+                        <div class="stat-card stat-total">
+                            <div class="stat-label">总记录数</div>
+                            <div id="statTotal" class="stat-value">0</div>
+                        </div>
+                        <div class="stat-card stat-valid">
+                            <div class="stat-label">合格数</div>
+                            <div id="statValid" class="stat-value">0</div>
+                        </div>
+                        <div class="stat-card stat-invalid">
+                            <div class="stat-label">不合格数</div>
+                            <div id="statInvalid" class="stat-value">0</div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card table-card">
+                    <div class="table-toolbar">
+                        <div class="filter-group" role="tablist" aria-label="记录筛选">
+                            <button type="button" class="filter-btn active" data-filter="all">
+                                全部 <span id="filterCountAll" class="count-pill">0</span>
+                            </button>
+                            <button type="button" class="filter-btn" data-filter="valid">
+                                合格 <span id="filterCountValid" class="count-pill">0</span>
+                            </button>
+                            <button type="button" class="filter-btn" data-filter="invalid">
+                                不合格 <span id="filterCountInvalid" class="count-pill">0</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="result-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-row-num">序号</th>
+                                    <th>姓名 (name)</th>
+                                    <th>邮箱 (email)</th>
+                                    <th>部门 (department)</th>
+                                    <th class="col-status">校验结果</th>
+                                    <th>错误原因</th>
+                                </tr>
+                            </thead>
+                            <tbody id="resultTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="tableEmptyHint" class="empty-hint hidden"></div>
+                </section>
+            </div>
+        </section>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>
