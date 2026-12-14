@@ -1,0 +1,221 @@
+package com.csvvalidator.service;
+
+import com.csvvalidator.exception.CsvValidationException;
+import com.csvvalidator.model.CsvValidationResult;
+import com.csvvalidator.model.ValidatedRow;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class CsvValidationServiceTest {
+
+    private final CsvValidationService service = new CsvValidationService();
+
+    @Test
+    void shouldMatchOfficialSampleCsvExpectations() throws Exception {
+        byte[] bytes = Files.readAllBytes(Path.of("samples/sample.csv"));
+        CsvValidationResult result = service.parseAndValidate(bytes);
+
+        assertThat(result.totalCount()).isEqualTo(6);
+        assertThat(result.validCount()).isEqualTo(3);
+        assertThat(result.invalidCount()).isEqualTo(3);
+        assertThat(result.rows()).hasSize(6);
+
+        // Row 1: valid
+        ValidatedRow row1 = result.rows().get(0);
+        assertThat(row1.rowNumber()).isEqualTo(1);
+        assertThat(row1.name()).isEqualTo("张三");
+        assertThat(row1.email()).isEqualTo("zhangsan@example.com");
+        assertThat(row1.department()).isEqualTo("研发");
+        assertThat(row1.valid()).isTrue();
+        assertThat(row1.errors()).isEmpty();
+
+        // Row 2: valid
+        ValidatedRow row2 = result.rows().get(1);
+        assertThat(row2.rowNumber()).isEqualTo(2);
+        assertThat(row2.valid()).isTrue();
+
+        // Row 3: duplicate email (case-insensitive after trimming spaces), original case preserved
+        ValidatedRow row3 = result.rows().get(2);
+        assertThat(row3.rowNumber()).isEqualTo(3);
+        assertThat(row3.name()).isEqualTo("王五");
+        assertThat(row3.email()).isEqualTo("ZHANGSAN@example.com");
+        assertThat(row3.department()).isEqualTo("运营");
+        assertThat(row3.valid()).isFalse();
+        assertThat(row3.errors()).containsExactly("邮箱重复");
+
+        // Row 4: missing name
+        ValidatedRow row4 = result.rows().get(3);
+        assertThat(row4.rowNumber()).isEqualTo(4);
+        assertThat(row4.name()).isEmpty();
+        assertThat(row4.email()).isEqualTo("empty@example.com");
+        assertThat(row4.valid()).isFalse();
+        assertThat(row4.errors()).containsExactly("姓名不能为空");
+
+        // Row 5: invalid email format
+        ValidatedRow row5 = result.rows().get(4);
+        assertThat(row5.rowNumber()).isEqualTo(5);
+        assertThat(row5.name()).isEqualTo("赵六");
+        assertThat(row5.email()).isEqualTo("invalid-email");
+        assertThat(row5.valid()).isFalse();
+        assertThat(row5.errors()).containsExactly("邮箱格式不正确");
+
+        // Row 6: quoted comma in name preserved and valid
+        ValidatedRow row6 = result.rows().get(5);
+        assertThat(row6.rowNumber()).isEqualTo(6);
+        assertThat(row6.name()).isEqualTo("孙七,实习");
+        assertThat(row6.email()).isEqualTo("sunqi@example.com");
+        assertThat(row6.department()).isEqualTo("研发");
+        assertThat(row6.valid()).isTrue();
+        assertThat(row6.errors()).isEmpty();
+    }
+
+    @Test
+    void shouldHandleRequiredFormatAndMultipleErrorsPerRow() {
+        String csv = """
+                name,email,department
+                正常用户,ok@example.com,
+                ,onlyemail@example.com,研发
+                缺邮箱,,测试
+                ,,
+                ,not-an-email,财务
+                """;
+
+        CsvValidationResult result = service.parseAndValidate(csv.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(result.totalCount()).isEqualTo(5);
+        assertThat(result.validCount()).isEqualTo(1);
+        assertThat(result.invalidCount()).isEqualTo(4);
+
+        // Department can be empty
+        assertThat(result.rows().get(0).valid()).isTrue();
+        assertThat(result.rows().get(0).department()).isEmpty();
+
+        // Missing name only
+        assertThat(result.rows().get(1).errors()).containsExactly("姓名不能为空");
+
+        // Missing email only (should not report format error)
+        assertThat(result.rows().get(2).errors()).containsExactly("邮箱不能为空");
+
+        // Both missing (",," row still validated!)
+        assertThat(result.rows().get(3).errors()).containsExactly("姓名不能为空", "邮箱不能为空");
+
+        // Missing name AND invalid email format -> both errors
+        assertThat(result.rows().get(4).errors()).containsExactly("姓名不能为空", "邮箱格式不正确");
+    }
+
+    @Test
+    void shouldNotReserveEmailWhenFirstRowIsInvalid() {
+        String csv = """
+                name,email,department
+                ,repeat@example.com,研发
+                张三, REPEAT@Example.com ,测试
+                李四,repeat@example.com,运营
+                """;
+
+        CsvValidationResult result = service.parseAndValidate(csv.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(result.totalCount()).isEqualTo(3);
+        assertThat(result.validCount()).isEqualTo(1);
+        assertThat(result.invalidCount()).isEqualTo(2);
+
+        // Row 1 invalid (missing name) -> does not occupy repeat@example.com
+        assertThat(result.rows().get(0).valid()).isFalse();
+        assertThat(result.rows().get(0).errors()).containsExactly("姓名不能为空");
+
+        // Row 2 valid and preserves trimmed original case
+        assertThat(result.rows().get(1).valid()).isTrue();
+        assertThat(result.rows().get(1).email()).isEqualTo("REPEAT@Example.com");
+
+        // Row 3 duplicate of Row 2
+        assertThat(result.rows().get(2).valid()).isFalse();
+        assertThat(result.rows().get(2).errors()).containsExactly("邮箱重复");
+    }
+
+    @Test
+    void shouldSupportUtf8BomBlankLinesQuotedCommasAndReorderedHeaders() {
+        String csvWithBom = "\uFEFFdepartment,email,name\r\n"
+                + "\r\n"
+                + "   \t  \r\n"
+                + " 研发 , \"alice@example.com\" , \"张,三\" \r\n"
+                + ",,\r\n"
+                + "   \r\n";
+
+        CsvValidationResult result = service.parseAndValidate(csvWithBom.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(result.totalCount()).isEqualTo(2);
+        assertThat(result.validCount()).isEqualTo(1);
+        assertThat(result.invalidCount()).isEqualTo(1);
+
+        ValidatedRow row1 = result.rows().get(0);
+        assertThat(row1.rowNumber()).isEqualTo(1);
+        assertThat(row1.name()).isEqualTo("张,三");
+        assertThat(row1.email()).isEqualTo("alice@example.com");
+        assertThat(row1.department()).isEqualTo("研发");
+        assertThat(row1.valid()).isTrue();
+
+        ValidatedRow row2 = result.rows().get(1);
+        assertThat(row2.rowNumber()).isEqualTo(2);
+        assertThat(row2.valid()).isFalse();
+        assertThat(row2.errors()).containsExactly("姓名不能为空", "邮箱不能为空");
+    }
+
+    @Test
+    void shouldProcessHeaderOnlyFileWithZeroCounts() {
+        String csv = "name,email,department\n   \n";
+        CsvValidationResult result = service.parseAndValidate(csv.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(result.totalCount()).isZero();
+        assertThat(result.validCount()).isZero();
+        assertThat(result.invalidCount()).isZero();
+        assertThat(result.rows()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectEmptyAndWhitespaceOnlyFiles() {
+        assertThatThrownBy(() -> service.parseAndValidate(new byte[0]))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("为空");
+
+        assertThatThrownBy(() -> service.parseAndValidate("\uFEFF  \r\n\t \n".getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("为空");
+    }
+
+    @Test
+    void shouldRejectMissingOrWrongCaseHeaders() {
+        String missingDept = "name,email\n张三,a@b.com\n";
+        assertThatThrownBy(() -> service.parseAndValidate(missingDept.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("department");
+
+        String wrongCase = "Name,email,department\n张三,a@b.com,研发\n";
+        assertThatThrownBy(() -> service.parseAndValidate(wrongCase.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("name");
+    }
+
+    @Test
+    void shouldRejectMalformedCsvAndInvalidUtf8() {
+        String unclosedQuote = "name,email,department\n\"张三,a@b.com,研发\n";
+        assertThatThrownBy(() -> service.parseAndValidate(unclosedQuote.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("无法解析");
+
+        byte[] invalidUtf8 = new byte[]{(byte) 0xFF, (byte) 0xFE, 0x00, 0x01};
+        assertThatThrownBy(() -> service.parseAndValidate(invalidUtf8))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("UTF-8");
+
+        String badColumnCount = "name,email,department\n孙七,实习,sunqi@example.com,研发\n";
+        assertThatThrownBy(() -> service.parseAndValidate(badColumnCount.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(CsvValidationException.class)
+                .hasMessageContaining("列数与表头不一致");
+    }
+}
