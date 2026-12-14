@@ -33,11 +33,25 @@ public class CsvValidationService {
     public static final String COL_DEPARTMENT = "department";
 
     private static final List<String> REQUIRED_COLUMNS = List.of(COL_NAME, COL_EMAIL, COL_DEPARTMENT);
+    private static final Set<String> ALLOWED_DEPARTMENTS = Set.of("研发", "测试", "运营", "财务", "人事");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     public CsvValidationResult parseAndValidate(byte[] rawBytes) {
+        return parseAndValidate(rawBytes, Set.of());
+    }
+
+    public CsvValidationResult parseAndValidate(byte[] rawBytes, Set<String> historicalValidEmails) {
         if (rawBytes == null || rawBytes.length == 0) {
             throw new CsvValidationException("上传的 CSV 文件为空，请上传包含表头的有效 CSV 文件");
+        }
+
+        Set<String> normalizedHistoryEmails = new HashSet<>();
+        if (historicalValidEmails != null) {
+            for (String histEmail : historicalValidEmails) {
+                if (histEmail != null && !histEmail.isBlank()) {
+                    normalizedHistoryEmails.add(histEmail.strip().toLowerCase(Locale.ROOT));
+                }
+            }
         }
 
         String decoded = decodeUtf8AllowingBom(rawBytes);
@@ -81,24 +95,39 @@ public class CsvValidationService {
 
             List<String> errors = new ArrayList<>();
 
-            // 1. Check required fields first
-            if (name.isEmpty()) {
+            // 1. Check required fields and non-empty email format
+            boolean nameEmpty = name.isEmpty();
+            boolean emailEmpty = email.isEmpty();
+            boolean emailFormatInvalid = !emailEmpty && !EMAIL_PATTERN.matcher(email).matches();
+            boolean passedNameAndEmail = !nameEmpty && !emailEmpty && !emailFormatInvalid;
+
+            if (nameEmpty) {
                 errors.add("姓名不能为空");
             }
-            if (email.isEmpty()) {
+            if (emailEmpty) {
                 errors.add("邮箱不能为空");
             }
-
-            // 2. Check format only when email is non-empty
-            if (!email.isEmpty() && !EMAIL_PATTERN.matcher(email).matches()) {
+            if (emailFormatInvalid) {
                 errors.add("邮箱格式不正确");
             }
 
-            // 3. Deduplicate by email (case-insensitive) only among records passing required & format checks
-            if (errors.isEmpty()) {
+            // 2. Check department (optional; when non-empty must be in allowed set, displayed alongside other errors)
+            if (!department.isEmpty() && !ALLOWED_DEPARTMENTS.contains(department)) {
+                errors.add("部门不在允许范围内");
+            }
+
+            // 3. Deduplication (only when name & email passed required + format checks)
+            // Priority: in-file deduplication first, then cross-history deduplication.
+            if (passedNameAndEmail) {
                 String normalizedEmail = email.toLowerCase(Locale.ROOT);
-                if (!seenValidEmails.add(normalizedEmail)) {
+                if (seenValidEmails.contains(normalizedEmail)) {
                     errors.add("邮箱重复");
+                } else if (normalizedHistoryEmails.contains(normalizedEmail)) {
+                    // Fails history dedup -> invalid and does not occupy in-file email set
+                    errors.add("邮箱在历史记录中已存在");
+                } else {
+                    // Occupies in-file email (even if department was invalid)
+                    seenValidEmails.add(normalizedEmail);
                 }
             }
 

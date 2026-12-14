@@ -12,6 +12,7 @@
         dropZone: document.getElementById('dropZone'),
         csvFileInput: document.getElementById('csvFileInput'),
         selectedFileName: document.getElementById('selectedFileName'),
+        deduplicateWithHistory: document.getElementById('deduplicateWithHistory'),
         uploadBtn: document.getElementById('uploadBtn'),
         loadingBanner: document.getElementById('loadingBanner'),
         errorBanner: document.getElementById('errorBanner'),
@@ -60,6 +61,7 @@
         state.uploading = isUploading;
         els.uploadBtn.disabled = isUploading || !state.selectedFile;
         els.csvFileInput.disabled = isUploading;
+        els.deduplicateWithHistory.disabled = isUploading;
         els.loadingBanner.classList.toggle('hidden', !isUploading);
     }
 
@@ -133,6 +135,7 @@
         try {
             const formData = new FormData();
             formData.append('file', state.selectedFile);
+            formData.append('deduplicateWithHistory', String(els.deduplicateWithHistory.checked));
 
             const response = await fetch('/api/uploads', {
                 method: 'POST',

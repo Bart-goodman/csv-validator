@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class UploadService {
@@ -38,6 +39,11 @@ public class UploadService {
 
     @Transactional
     public UploadDetailDto uploadAndValidate(MultipartFile file) {
+        return uploadAndValidate(file, false);
+    }
+
+    @Transactional
+    public UploadDetailDto uploadAndValidate(MultipartFile file, boolean deduplicateWithHistory) {
         if (file == null || file.isEmpty()) {
             throw new CsvValidationException("上传的 CSV 文件为空，请选择非空的 CSV 文件");
         }
@@ -49,7 +55,11 @@ public class UploadService {
             throw new CsvValidationException("读取上传文件失败，请重试", e);
         }
 
-        CsvValidationResult result = csvValidationService.parseAndValidate(rawBytes);
+        Set<String> historicalValidEmails = deduplicateWithHistory
+                ? uploadHistoryRepository.findAllValidEmailsLowercase()
+                : Set.of();
+
+        CsvValidationResult result = csvValidationService.parseAndValidate(rawBytes, historicalValidEmails);
 
         String fileName = sanitizeFileName(file.getOriginalFilename());
         String uploadedAt = LocalDateTime.now().format(TIMESTAMP_FORMATTER);

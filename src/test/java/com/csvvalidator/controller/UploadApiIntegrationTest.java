@@ -178,4 +178,54 @@ class UploadApiIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").exists());
     }
+
+    @Test
+    void shouldSupportCrossHistoryDeduplicationOnlyAgainstHistoricalValidEmails() throws Exception {
+        String batch1 = """
+                name,email,department
+                历史有效,history-ok@example.com,研发
+                ,history-invalid@example.com,测试
+                """;
+        MockMultipartFile file1 = new MockMultipartFile(
+                "file", "batch1.csv", "text/csv", batch1.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/uploads").file(file1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validCount").value(1))
+                .andExpect(jsonPath("$.invalidCount").value(1));
+
+        String batch2 = """
+                name,email,department
+                重复历史有效,HISTORY-OK@example.com,运营
+                复用历史无效邮箱,history-invalid@example.com,财务
+                新邮箱一,brandnew@example.com,人事
+                新邮箱二,BRANDNEW@example.com,研发
+                非法部门,deptbad@example.com,行政
+                """;
+        MockMultipartFile file2 = new MockMultipartFile(
+                "file", "batch2.csv", "text/csv", batch2.getBytes(StandardCharsets.UTF_8)
+        );
+
+        // With deduplicateWithHistory=true
+        mockMvc.perform(multipart("/api/uploads").file(file2).param("deduplicateWithHistory", "true"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.totalCount").value(5))
+                .andExpect(jsonPath("$.validCount").value(2))
+                .andExpect(jsonPath("$.invalidCount").value(3))
+                .andExpect(jsonPath("$.rows[0].errors[0]").value("邮箱在历史记录中已存在"))
+                .andExpect(jsonPath("$.rows[1].valid").value(true))
+                .andExpect(jsonPath("$.rows[2].valid").value(true))
+                .andExpect(jsonPath("$.rows[3].errors[0]").value("邮箱重复"))
+                .andExpect(jsonPath("$.rows[4].errors[0]").value("部门不在允许范围内"));
+
+        // Default deduplicateWithHistory=false allows history-ok@example.com again
+        String batch3 = "name,email,department\n允许重复,history-ok@example.com,研发\n";
+        MockMultipartFile file3 = new MockMultipartFile(
+                "file", "batch3.csv", "text/csv", batch3.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/uploads").file(file3))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validCount").value(1))
+                .andExpect(jsonPath("$.invalidCount").value(0));
+    }
 }

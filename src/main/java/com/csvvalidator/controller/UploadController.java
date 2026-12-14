@@ -33,8 +33,11 @@ public class UploadController {
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<UploadDetailDto> uploadCsv(@RequestParam("file") MultipartFile file) {
-        UploadDetailDto detail = uploadService.uploadAndValidate(file);
+    public ResponseEntity<UploadDetailDto> uploadCsv(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "deduplicateWithHistory", defaultValue = "false") boolean deduplicateWithHistory
+    ) {
+        UploadDetailDto detail = uploadService.uploadAndValidate(file, deduplicateWithHistory);
         return ResponseEntity.status(HttpStatus.CREATED).body(detail);
     }
 

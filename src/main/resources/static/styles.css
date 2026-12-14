@@ -161,6 +161,24 @@ body {
     color: var(--text-muted);
 }
 
+.checkbox-option {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox-option input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
 .upload-actions {
     margin-top: 12px;
 }

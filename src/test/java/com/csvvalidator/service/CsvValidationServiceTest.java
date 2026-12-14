@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -221,11 +222,11 @@ class CsvValidationServiceTest {
 
     @Test
     void shouldValidateSupplementarySampleFiles() throws Exception {
-        // samples/edge_cases.csv: 7 data rows -> 2 valid (row 2 & row 7), 5 invalid
+        // samples/edge_cases.csv: 7 data rows -> 1 valid (row 2), 6 invalid (row 7 department "研发,一部" not in allowed set)
         CsvValidationResult edgeResult = service.parseAndValidate(Files.readAllBytes(Path.of("samples/edge_cases.csv")));
         assertThat(edgeResult.totalCount()).isEqualTo(7);
-        assertThat(edgeResult.validCount()).isEqualTo(2);
-        assertThat(edgeResult.invalidCount()).isEqualTo(5);
+        assertThat(edgeResult.validCount()).isEqualTo(1);
+        assertThat(edgeResult.invalidCount()).isEqualTo(6);
         assertThat(edgeResult.rows().get(0).errors()).containsExactly("姓名不能为空");
         assertThat(edgeResult.rows().get(1).valid()).isTrue();
         assertThat(edgeResult.rows().get(1).email()).isEqualTo("FIRST-INVALID@example.com");
@@ -234,9 +235,10 @@ class CsvValidationServiceTest {
         assertThat(edgeResult.rows().get(4).errors()).containsExactly("姓名不能为空", "邮箱格式不正确");
         assertThat(edgeResult.rows().get(5).valid()).isFalse();
         assertThat(edgeResult.rows().get(5).errors()).containsExactly("邮箱格式不正确");
-        assertThat(edgeResult.rows().get(6).valid()).isTrue();
+        assertThat(edgeResult.rows().get(6).valid()).isFalse();
         assertThat(edgeResult.rows().get(6).department()).isEqualTo("研发,一部");
         assertThat(edgeResult.rows().get(6).name()).isEqualTo("孙七,实习");
+        assertThat(edgeResult.rows().get(6).errors()).containsExactly("部门不在允许范围内");
 
         // samples/header_only.csv -> 0/0/0
         CsvValidationResult headerOnly = service.parseAndValidate(Files.readAllBytes(Path.of("samples/header_only.csv")));
@@ -249,5 +251,69 @@ class CsvValidationServiceTest {
         assertThatThrownBy(() -> service.parseAndValidate(missingColBytes))
                 .isInstanceOf(CsvValidationException.class)
                 .hasMessageContaining("department");
+    }
+
+    @Test
+    void shouldValidateAllowedDepartmentsAndReserveEmailWhenOnlyDepartmentInvalid() {
+        String csv = """
+                name,email,department
+                张三,a@example.com,研发
+                李四,b@example.com,人事
+                王五,c@example.com,
+                赵六,d@example.com,行政
+                钱七,D@EXAMPLE.COM,测试
+                ,e@example.com,后勤
+                """;
+
+        CsvValidationResult result = service.parseAndValidate(csv.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(result.totalCount()).isEqualTo(6);
+        assertThat(result.validCount()).isEqualTo(3);
+        assertThat(result.invalidCount()).isEqualTo(3);
+
+        // Allowed departments & empty department are valid
+        assertThat(result.rows().get(0).valid()).isTrue();
+        assertThat(result.rows().get(1).valid()).isTrue();
+        assertThat(result.rows().get(2).valid()).isTrue();
+
+        // Row 4: disallowed department -> invalid, but occupies d@example.com
+        assertThat(result.rows().get(3).valid()).isFalse();
+        assertThat(result.rows().get(3).errors()).containsExactly("部门不在允许范围内");
+
+        // Row 5: same email as row 4 -> duplicate email
+        assertThat(result.rows().get(4).valid()).isFalse();
+        assertThat(result.rows().get(4).errors()).containsExactly("邮箱重复");
+
+        // Row 6: missing name + disallowed department -> both errors displayed together
+        assertThat(result.rows().get(5).valid()).isFalse();
+        assertThat(result.rows().get(5).errors()).containsExactly("姓名不能为空", "部门不在允许范围内");
+    }
+
+    @Test
+    void shouldDeduplicateAgainstHistoryWithLowerPriorityThanInFileAndNotOccupyOnHistoryFailure() {
+        String csv = """
+                name,email,department
+                张三,hist@example.com,研发
+                李四,HIST@example.com,测试
+                王五,fresh@example.com,运营
+                赵六,FRESH@example.com,财务
+                """;
+
+        CsvValidationResult result = service.parseAndValidate(
+                csv.getBytes(StandardCharsets.UTF_8),
+                Set.of("hist@example.com")
+        );
+
+        assertThat(result.totalCount()).isEqualTo(4);
+        assertThat(result.validCount()).isEqualTo(1);
+        assertThat(result.invalidCount()).isEqualTo(3);
+
+        // Row 1 & Row 2: both hit history (row 1 fails history check so does not occupy in-file email)
+        assertThat(result.rows().get(0).errors()).containsExactly("邮箱在历史记录中已存在");
+        assertThat(result.rows().get(1).errors()).containsExactly("邮箱在历史记录中已存在");
+
+        // Row 3 valid, Row 4 duplicates Row 3 in-file
+        assertThat(result.rows().get(2).valid()).isTrue();
+        assertThat(result.rows().get(3).errors()).containsExactly("邮箱重复");
     }
 }

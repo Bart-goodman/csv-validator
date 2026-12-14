@@ -13,8 +13,10 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public class UploadHistoryRepository {
@@ -147,6 +149,18 @@ public class UploadHistoryRepository {
                 summary.invalidCount(),
                 rows
         ));
+    }
+
+    public Set<String> findAllValidEmailsLowercase() {
+        List<String> emails = jdbcTemplate.queryForList(
+                """
+                SELECT DISTINCT LOWER(email)
+                FROM upload_record
+                WHERE is_valid = 1
+                """,
+                String.class
+        );
+        return new HashSet<>(emails);
     }
 
     private String serializeErrors(List<String> errors) {
